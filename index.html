@@ -100,6 +100,14 @@ section > .wrap > h2 { font-size: clamp(26px, 5vw, 36px); font-weight: 700; lett
 .tile { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); text-align: center; }
 .tile i { display: block; background-repeat: no-repeat; image-rendering: pixelated; }
 .tile.num { font-size: 13px; font-weight: 700; color: var(--accent); }
+.save { background: transparent; border: 1px solid var(--line); color: var(--muted); border-radius: 10px; width: 40px; height: 40px; font-size: 20px; line-height: 1; cursor: pointer; flex: none; }
+.save.on { color: #facc15; border-color: #facc15; }
+.tile { position: relative; cursor: pointer; }
+.tile .star { position: absolute; top: 0; right: 0; font-size: 16px; color: #facc15; display: none; text-shadow: 0 0 3px #000; }
+.tile.on .star { display: block; }
+.tile.on i { outline: 2px solid #facc15; outline-offset: 1px; }
+.sgrp { margin-top: 16px; }
+.sgrp h3 { margin: 0 0 6px; }
 .mod h3 { font-size: 18px; }
 .mod p { color: var(--muted); font-size: 14px; margin-top: 2px; }
 .mod .meta { margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
@@ -160,6 +168,7 @@ footer .wrap { display: grid; gap: 8px; }
       <div class="cta">
         <button class="btn primary" id="appPlay" type="button" hidden data-t="app_play"></button>
         <button class="btn primary" type="button" data-scroll="mods" data-t="cta_mods"></button>
+        <button class="btn" type="button" id="savedBtn" data-scroll="saved" hidden></button>
       </div>
     </div>
     <div class="stack" aria-hidden="true">
@@ -180,6 +189,13 @@ footer .wrap { display: grid; gap: 8px; }
         <div><h3 data-t="f3_h"></h3><p data-t="f3_p"></p></div>
         <div><h3 data-t="f4_h"></h3><p data-t="f4_p"></p></div>
       </div>
+    </div>
+  </section>
+
+  <section id="saved" hidden>
+    <div class="wrap">
+      <h2 data-t="saved_h"></h2>
+      <div id="savedList"></div>
     </div>
   </section>
 
@@ -293,6 +309,7 @@ var MODS = [
 
 var T = {
   uz: {
+    saved_h: "Saqlanganlar", saved_btn: "Saqlanganlar", save: "Saqlash",
     gal: "Rasmlar", galhide: "Yopish",
     app_play: "O'YNASH",
     tag: "Minecraft Bedrock uchun",
@@ -318,6 +335,7 @@ var T = {
     foot_2: "Minecraft — Mojang Synergies AB'ning savdo belgisi."
   },
   ru: {
+    saved_h: "Сохранённое", saved_btn: "Сохранённое", save: "Сохранить",
     gal: "Картинки", galhide: "Скрыть",
     app_play: "ИГРАТЬ",
     tag: "Для Minecraft Bedrock",
@@ -343,6 +361,7 @@ var T = {
     foot_2: "Minecraft является товарным знаком Mojang Synergies AB."
   },
   en: {
+    saved_h: "Saved", saved_btn: "Saved", save: "Save",
     gal: "Pictures", galhide: "Hide",
     app_play: "PLAY",
     tag: "For Minecraft Bedrock",
@@ -383,22 +402,108 @@ function el(tag, cls, text) {
   return n;
 }
 
-function buildGal(g) {
-  var box = el("div", "gal");
-  g.items.forEach(function (it) {
-    var t = el("div", "tile" + (g.kind === "num" ? " num" : ""));
-    var i = document.createElement("i");
-    var k = g.k;
-    i.style.width = Math.round(it.w * k) + "px";
-    i.style.height = Math.round(it.h * k) + "px";
-    i.style.backgroundImage = "url(" + g.file + ")";
-    i.style.backgroundSize = Math.round(g.W * k) + "px " + Math.round(g.H * k) + "px";
-    i.style.backgroundPosition = "-" + Math.round(it.x * k) + "px -" + Math.round(it.y * k) + "px";
-    t.appendChild(i);
-    t.appendChild(el("span", null, it.n));
-    box.appendChild(t);
+var SAVED = { mods: [], items: [] };
+function loadSaved() {
+  try {
+    var r = localStorage.getItem("blokhub_saved");
+    if (r) { var o = JSON.parse(r); SAVED.mods = o.mods || []; SAVED.items = o.items || []; }
+  } catch (e) {}
+}
+function persist() { try { localStorage.setItem("blokhub_saved", JSON.stringify(SAVED)); } catch (e) {} }
+function toggleIn(arr, v) { var i = arr.indexOf(v); if (i < 0) arr.push(v); else arr.splice(i, 1); persist(); }
+
+function setSaveState(b, on) { b.textContent = on ? "\u2605" : "\u2606"; b.className = "save" + (on ? " on" : ""); }
+function saveBtn(name) {
+  var b = document.createElement("button");
+  b.type = "button";
+  b.setAttribute("data-mk", name);
+  b.setAttribute("aria-label", T[lang].save);
+  setSaveState(b, SAVED.mods.indexOf(name) >= 0);
+  b.addEventListener("click", function () {
+    toggleIn(SAVED.mods, name);
+    var on = SAVED.mods.indexOf(name) >= 0;
+    document.querySelectorAll(".save").forEach(function (x) { if (x.getAttribute("data-mk") === name) setSaveState(x, on); });
+    renderSaved();
   });
+  return b;
+}
+
+function tileEl(g, gk, idx, it) {
+  var sk = gk + ":" + idx;
+  var t = el("div", "tile" + (g.kind === "num" ? " num" : "") + (SAVED.items.indexOf(sk) >= 0 ? " on" : ""));
+  t.setAttribute("data-sk", sk);
+  var i = document.createElement("i");
+  var k = g.k;
+  i.style.width = Math.round(it.w * k) + "px";
+  i.style.height = Math.round(it.h * k) + "px";
+  i.style.backgroundImage = "url(" + g.file + ")";
+  i.style.backgroundSize = Math.round(g.W * k) + "px " + Math.round(g.H * k) + "px";
+  i.style.backgroundPosition = "-" + Math.round(it.x * k) + "px -" + Math.round(it.y * k) + "px";
+  t.appendChild(i);
+  t.appendChild(el("span", "star", "\u2605"));
+  t.appendChild(el("span", null, it.n));
+  t.addEventListener("click", function () {
+    toggleIn(SAVED.items, sk);
+    var on = SAVED.items.indexOf(sk) >= 0;
+    document.querySelectorAll(".tile").forEach(function (x) { if (x.getAttribute("data-sk") === sk) x.classList.toggle("on", on); });
+    renderSaved();
+  });
+  return t;
+}
+
+function buildGal(g, gk) {
+  var box = el("div", "gal");
+  g.items.forEach(function (it, idx) { box.appendChild(tileEl(g, gk, idx, it)); });
   return box;
+}
+
+function renderSaved() {
+  var d = T[lang];
+  var sec = document.getElementById("saved");
+  var box = document.getElementById("savedList");
+  var btn = document.getElementById("savedBtn");
+  var n = SAVED.mods.length + SAVED.items.length;
+  btn.hidden = n === 0;
+  btn.textContent = "\u2605 " + d.saved_btn + " (" + n + ")";
+  sec.hidden = n === 0;
+  box.replaceChildren();
+  if (!n) return;
+  var mods = MODS.filter(function (m) { return SAVED.mods.indexOf(m.name) >= 0; });
+  if (mods.length) {
+    var mb = el("div", "mods");
+    mods.forEach(function (m) {
+      var c = el("div", "mod");
+      var h = el("div", "head");
+      if (m.icon) { var ic = el("img", "ico"); ic.src = m.icon; ic.alt = ""; h.appendChild(ic); }
+      var inf = el("div", "info");
+      inf.appendChild(el("h3", null, m.name));
+      h.appendChild(inf);
+      h.appendChild(saveBtn(m.name));
+      c.appendChild(h);
+      var a = el("a", "btn primary", d.dl);
+      a.href = m.url; a.target = "_blank"; a.rel = "noopener";
+      c.appendChild(a);
+      mb.appendChild(c);
+    });
+    box.appendChild(mb);
+  }
+  var groups = {};
+  SAVED.items.forEach(function (k) {
+    var p = k.split(":");
+    (groups[p[0]] = groups[p[0]] || []).push(parseInt(p[1], 10));
+  });
+  Object.keys(groups).forEach(function (gk) {
+    var g = GAL[gk];
+    if (!g) return;
+    var owner = MODS.filter(function (m) { return m.gal === gk; })[0];
+    var grp = el("div", "sgrp");
+    grp.appendChild(el("h3", null, owner ? owner.name : gk));
+    var wrap = el("div", "gal");
+    wrap.style.maxHeight = "none";
+    groups[gk].forEach(function (idx) { if (g.items[idx]) wrap.appendChild(tileEl(g, gk, idx, g.items[idx])); });
+    grp.appendChild(wrap);
+    box.appendChild(grp);
+  });
 }
 
 function render() {
@@ -426,6 +531,7 @@ function render() {
       var meta = [m.version, m.mcVersion, m.size].filter(Boolean).join("  \u2022  ");
       if (meta) info.appendChild(el("p", "meta", meta));
       head.appendChild(info);
+      head.appendChild(saveBtn(m.name));
       card.appendChild(head);
       var gal = null;
       if (m.gal && GAL[m.gal]) {
@@ -433,7 +539,7 @@ function render() {
         tg.type = "button";
         tg.addEventListener("click", function () {
           if (gal) { gal.remove(); gal = null; tg.textContent = d.gal + " (" + GAL[m.gal].items.length + ")"; return; }
-          gal = buildGal(GAL[m.gal]);
+          gal = buildGal(GAL[m.gal], m.gal);
           card.appendChild(gal);
           tg.textContent = d.galhide;
         });
@@ -456,6 +562,7 @@ function render() {
     det.appendChild(el("div", "body", item[1]));
     g.appendChild(det);
   });
+  renderSaved();
 }
 
 document.querySelectorAll(".lang button").forEach(function (b) {
@@ -478,6 +585,7 @@ if (/BlokHubApp/.test(navigator.userAgent)) {
   ap.hidden = false;
   ap.addEventListener("click", function () { location.href = "blokhub://play"; });
 }
+loadSaved();
 render();
 if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js"); } catch (e) {} }
 </script>
